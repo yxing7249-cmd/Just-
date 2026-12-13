@@ -2,6 +2,7 @@ package dev.xingtao.pixelspoofer;
 
 import android.app.ActivityManager;
 import android.content.pm.PackageManager;
+import android.content.pm.FeatureInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
@@ -72,6 +73,7 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
             hookSystemProperties(p.classLoader);
             hookReportedMemory();
             hookPhoneFormFactor();
+            hookFeatureList();
             hookUiConfiguration();
         } catch (Throwable t) {
             XposedBridge.log("PixelSpoofer " + p.packageName + ": " + t);
@@ -144,6 +146,51 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             XposedBridge.log("PixelSpoofer PackageManager: " + t);
+        }
+    }
+
+    /** Keeps the feature-list API consistent with the phone-form-factor checks. */
+    private static void hookFeatureList() {
+        try {
+            XposedHelpers.findAndHookMethod(PackageManager.class, "getSystemAvailableFeatures",
+                    new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        FeatureInfo[] original = (FeatureInfo[]) param.getResult();
+                        java.util.ArrayList<FeatureInfo> filtered = new java.util.ArrayList<>();
+                        boolean hasTouch = false;
+                        if (original != null) {
+                            for (FeatureInfo feature : original) {
+                                if (feature == null || feature.name == null) {
+                                    if (feature != null) filtered.add(feature);
+                                    continue;
+                                }
+                                if ("android.hardware.type.television".equals(feature.name)
+                                        || "android.software.leanback".equals(feature.name)
+                                        || "android.software.leanback_only".equals(feature.name)) {
+                                    continue;
+                                }
+                                if ("android.hardware.touchscreen".equals(feature.name)
+                                        || "android.hardware.faketouch".equals(feature.name)) {
+                                    hasTouch = true;
+                                }
+                                filtered.add(feature);
+                            }
+                        }
+                        if (!hasTouch) {
+                            FeatureInfo touch = new FeatureInfo();
+                            touch.name = "android.hardware.faketouch";
+                            touch.version = 1;
+                            filtered.add(touch);
+                        }
+                        param.setResult(filtered.toArray(new FeatureInfo[0]));
+                    } catch (Throwable t) {
+                        XposedBridge.log("PixelSpoofer feature-list hook: " + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("PixelSpoofer getSystemAvailableFeatures: " + t);
         }
     }
 
