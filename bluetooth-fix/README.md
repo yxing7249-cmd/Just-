@@ -1,44 +1,51 @@
 # 星桃蓝牙修复 | XingTao Bluetooth Fix
 
-针对 Android 9 / Amlogic T963 / ARM32 的 LSPosed 实验模块。
+Android 9 / Amlogic T963 / ARM32 / LSPosed 2.2.1。
 
-## 当前版本范围
+## v1.1：安全诊断版
 
-本版本只尝试修复 Android Framework 的蓝牙硬件特性声明：
-- 在 `system_server` 中 hook `SystemConfig.getAvailableFeatures()`
-- 如果蓝牙或 BLE 特性缺失，则补入 PackageManager 特性列表
-- 输出 `XingTaoBluetoothFix` 日志，便于确认 hook 是否生效
+此版本**不再伪造** `android.hardware.bluetooth` 或 `android.hardware.bluetooth_le` 特性，不会修改蓝牙开关、Framework 状态或系统分区。
 
-## 重要限制
+它只记录：
+- system_server 中 PackageManager 实际返回的 Bluetooth / BLE 特性声明；
+- Settings 与 Bluetooth 进程是否加载；
+- SystemConfig hook 是否安装成功。
 
-这不是通用蓝牙驱动修复器。LSPosed 无法补齐缺失的 Bluetooth HAL、内核驱动、固件、GPIO 供电或物理蓝牙芯片。补入 feature 只改变 Framework/PackageManager 的能力声明，不保证 BluetoothManagerService 或硬件协议栈能启动。
+原因：伪造硬件特性并不能创建 Bluetooth HAL、内核驱动、固件或真实无线芯片，反而可能令设置界面进入不可用的蓝牙调用路径。
 
-## 兼容目标
+## 编译
 
-- Android 9 (API 28)
-- ARM32 / armeabi-v7a 设备
-- LSPosed 2.2.1，Xposed API 82
-- 目标设备：Skyworth Amlogic T963
-
-## 构建
-
-在仓库根目录运行：
+从仓库根目录：
 
 ```bash
 cd bluetooth-fix
 gradle --no-daemon assembleDebug
 ```
 
-APK 输出：`bluetooth-fix/app/build/outputs/apk/debug/app-debug.apk`
+APK：`bluetooth-fix/app/build/outputs/apk/debug/app-debug.apk`
 
-GitHub Actions 可手动运行 **Build XingTao Bluetooth Fix**，APK 会作为 workflow artifact 上传。
+也可在 GitHub Actions 手动运行 **Build XingTao Bluetooth Fix**，下载 `XingTaoBluetoothFix-debug` artifact。
 
-## 安装与回滚
+## 先恢复安全基线
 
-1. 安装 APK，在 LSPosed 中启用模块。
-2. 作用域选择 Android 系统进程（system_server 所在的 Android 包/框架作用域，具体显示名称依管理器版本而异）。
-3. 重启电视。
-4. 查看 LSPosed 日志或 logcat 中的 `XingTaoBluetoothFix` 标签。
-5. 若启动异常，在 LSPosed 中停用模块并重启。
+如果旧版模块仍启用，请先在 LSPosed 停用旧版模块并重启电视。确认蓝牙设置页面是否仍闪退。不要同时启用旧版和新版。
 
-不要同时启用其他会修改 SystemConfig/PackageManager 特性列表的模块。
+## 收集闪退日志（关键）
+
+在 Termux 执行，打开蓝牙设置页面直到闪退后，再执行：
+
+```bash
+logcat -b crash -d -v threadtime | tail -n 120
+```
+
+如果 crash 缓冲区没有内容，再执行：
+
+```bash
+logcat -d -v threadtime | grep -iE 'FATAL EXCEPTION|AndroidRuntime|Bluetooth|SystemConfig|XingTaoBluetoothFix' | tail -n 200
+```
+
+把完整输出发回。重点是 `FATAL EXCEPTION`、`Caused by` 和崩溃进程名称。没有这段堆栈，不能安全地判断应修改 Settings、Bluetooth APK、Framework 还是 HAL。
+
+## 回滚
+
+在 LSPosed 停用模块并重启即可。模块本身不写入系统分区。
