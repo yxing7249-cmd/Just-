@@ -1,6 +1,9 @@
 package dev.xingtao.pixelspoofer;
 
 import android.app.ActivityManager;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Build;
 import de.robv.android.xposed.IXposedHookLoadPackage;
 import de.robv.android.xposed.XC_MethodHook;
@@ -10,7 +13,7 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage;
 
 /**
  * Synthetic Pixel-style identity profile.
- * It changes reported values only; it does not upgrade Android or alter physical hardware.
+ * Reported identity/UI values are changed only; Android 9 and the real hardware remain unchanged.
  */
 public final class PixelSpoofer implements IXposedHookLoadPackage {
     private static final String BRAND = "google";
@@ -42,18 +45,14 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
             case "ro.product.name":
             case "ro.product.system.name":
             case "ro.product.vendor.name": return PRODUCT;
-            case "ro.product.board":
-            case "ro.board.platform": return BOARD;
+            case "ro.product.board": return BOARD;
+            case "ro.board.platform": return "tensor";
             case "ro.hardware": return HARDWARE;
             case "ro.build.characteristics": return "phone";
             case "ro.build.fingerprint":
             case "ro.vendor.build.fingerprint":
             case "ro.system.build.fingerprint": return FINGERPRINT;
-            case "ro.product.cpu.abi":
-            case "ro.product.cpu.abi2":
-            case "ro.product.cpu.abilist":
-            case "ro.product.cpu.abilist32":
-            case "ro.product.cpu.abilist64": return null; // Preserve real ARM ABI for app compatibility.
+            // Keep the actual ARM ABI. Replacing it with Pixel's 64-bit ABI would break apps.
             default: return null;
         }
     }
@@ -71,7 +70,9 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
             setBuild("TYPE", "user");
             setBuild("TAGS", "release-keys");
             hookSystemProperties(p.classLoader);
-            hookReportedMemory(p.classLoader);
+            hookReportedMemory();
+            hookPhoneFormFactor();
+            hookUiConfiguration();
         } catch (Throwable t) {
             XposedBridge.log("PixelSpoofer " + p.packageName + ": " + t);
         }
@@ -102,7 +103,7 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
         }
     }
 
-    private static void hookReportedMemory(ClassLoader loader) {
+    private static void hookReportedMemory() {
         try {
             XposedHelpers.findAndHookMethod(ActivityManager.class, "getMemoryInfo",
                     ActivityManager.MemoryInfo.class, new XC_MethodHook() {
@@ -119,6 +120,54 @@ public final class PixelSpoofer implements IXposedHookLoadPackage {
             });
         } catch (Throwable t) {
             XposedBridge.log("PixelSpoofer ActivityManager hook: " + t);
+        }
+    }
+
+    /** Makes apps select phone-oriented feature/layout branches, without inventing a modem. */
+    private static void hookPhoneFormFactor() {
+        try {
+            XposedHelpers.findAndHookMethod(PackageManager.class, "hasSystemFeature",
+                    String.class, new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    String feature = (String) param.args[0];
+                    if (feature == null) return;
+                    if ("android.hardware.type.television".equals(feature)
+                            || "android.software.leanback".equals(feature)
+                            || "android.software.leanback_only".equals(feature)) {
+                        param.setResult(false);
+                    } else if ("android.hardware.touchscreen".equals(feature)
+                            || "android.hardware.faketouch".equals(feature)) {
+                        param.setResult(true);
+                    }
+                    // Telephony, GPS, NFC, camera and other physical capabilities are not fabricated.
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("PixelSpoofer PackageManager: " + t);
+        }
+    }
+
+    /** Reports a normal handset UI mode while leaving physical display dimensions/density intact. */
+    private static void hookUiConfiguration() {
+        try {
+            XposedHelpers.findAndHookMethod(Resources.class, "getConfiguration",
+                    new XC_MethodHook() {
+                @Override protected void afterHookedMethod(MethodHookParam param) {
+                    try {
+                        Configuration c = (Configuration) param.getResult();
+                        if (c == null) return;
+                        c.uiMode = (c.uiMode & ~Configuration.UI_MODE_TYPE_MASK)
+                                | Configuration.UI_MODE_TYPE_NORMAL;
+                        c.screenLayout = (c.screenLayout & ~Configuration.SCREENLAYOUT_SIZE_MASK)
+                                | Configuration.SCREENLAYOUT_SIZE_NORMAL;
+                        c.smallestScreenWidthDp = 360;
+                    } catch (Throwable t) {
+                        XposedBridge.log("PixelSpoofer configuration: " + t);
+                    }
+                }
+            });
+        } catch (Throwable t) {
+            XposedBridge.log("PixelSpoofer Resources: " + t);
         }
     }
 }
