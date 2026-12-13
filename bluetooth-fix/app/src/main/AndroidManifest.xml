@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
+    <application
+        android:allowBackup="false"
+        android:label="星桃蓝牙修复"
+        android:hasCode="true">
+        <meta-data android:name="xposedmodule" android:value="true" />
+        <meta-data android:name="xposeddescription" android:value="尝试恢复 Android Framework 蓝牙硬件特性声明，并记录诊断日志。不会替代缺失的 HAL 或内核驱动。" />
+        <meta-data android:name="xposedminversion" android:value="82" />
+    </application>
+</manifest>
